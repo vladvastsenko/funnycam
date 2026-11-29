@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.TextureView
+import android.util.Log
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -25,11 +27,15 @@ import androidx.core.view.doOnLayout
 import androidx.lifecycle.Lifecycle
 import fi.vladi.funnycam.tracking.PoseTracker
 import fi.vladi.funnycam.ui.PoseOverlay
+import fi.vladi.funnycam.renderer.SkeletonRenderer
+import fi.vladi.funnycam.tracking.PoseFrame
 import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
     private lateinit var preview: PreviewView
     private lateinit var overlay: PoseOverlay
+    private var skeleton: SkeletonRenderer? = null
+    private var diagnostic = false
     private lateinit var status: TextView
     private lateinit var switchButton: Button
     private lateinit var allowButton: Button
@@ -54,7 +60,13 @@ class MainActivity : ComponentActivity() {
         }
         overlay = PoseOverlay(this)
         root.addView(preview, FrameLayout.LayoutParams(-1, -1))
+        val characterLayer = TextureView(this).apply { isOpaque = false }
+        root.addView(characterLayer, FrameLayout.LayoutParams(-1, -1))
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        try { skeleton = SkeletonRenderer(this, characterLayer) }
+        catch (e: Exception) { Log.e("FunnyCam", "3D initialization failed", e); diagnostic = true }
+        catch (e: LinkageError) { Log.e("FunnyCam", "3D native library unavailable", e); diagnostic = true }
+        overlay.visibility = if (diagnostic) View.VISIBLE else View.INVISIBLE
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(12))
@@ -78,6 +90,17 @@ class MainActivity : ComponentActivity() {
             text = getString(R.string.camera_permission); visibility = View.GONE
             setOnClickListener { permission.launch(Manifest.permission.CAMERA) }
         }
+        val modeButton = Button(this).apply {
+            isEnabled = skeleton != null
+            setText(if (diagnostic) R.string.show_skeleton else R.string.show_points)
+            setOnClickListener {
+                diagnostic = !diagnostic
+                skeleton?.setEnabled(!diagnostic)
+                overlay.visibility = if (diagnostic) View.VISIBLE else View.INVISIBLE
+                setText(if (diagnostic) R.string.show_skeleton else R.string.show_points)
+            }
+        }
+        bottom.addView(modeButton)
         bottom.addView(switchButton); bottom.addView(allowButton)
         root.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
@@ -115,7 +138,7 @@ class MainActivity : ComponentActivity() {
         val id = ++generation
         analysis?.clearAnalyzer()
         p.unbindAll()
-        overlay.show(null)
+        showPose(null)
         status.setText(R.string.starting)
         switchButton.isEnabled = false
         val rear = CameraSelector.DEFAULT_BACK_CAMERA
@@ -134,14 +157,14 @@ class MainActivity : ComponentActivity() {
                 val session = PoseTracker(applicationContext, mirror, { frame ->
                     runOnUiThread {
                         if (id == generation && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                            overlay.show(frame)
+                            showPose(frame)
                             status.text = if (frame.joints.isEmpty()) getString(R.string.searching)
                             else getString(R.string.tracked, frame.inferenceMs, frame.joints.size)
                         }
                     }
                 }, {
                     runOnUiThread {
-                        if (id == generation && !isDestroyed) { overlay.show(null); status.setText(R.string.tracking_error) }
+                        if (id == generation && !isDestroyed) { showPose(null); status.setText(R.string.tracking_error) }
                     }
                 })
                 tracker = session
@@ -180,13 +203,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStop() { overlay.show(null); super.onStop() }
+    private fun showPose(frame: PoseFrame?) { overlay.show(frame); skeleton?.submit(frame) }
+    override fun onStart() { super.onStart(); skeleton?.start() }
+    override fun onStop() { showPose(null); skeleton?.stop(); super.onStop() }
     override fun onSaveInstanceState(outState: Bundle) { outState.putBoolean("front", front); super.onSaveInstanceState(outState) }
     override fun onDestroy() {
         generation++
         analysis?.clearAnalyzer(); provider?.unbindAll()
         executor.execute { tracker?.close(); tracker = null }
         executor.shutdown()
+        skeleton?.close(); skeleton = null
         super.onDestroy()
     }
 }

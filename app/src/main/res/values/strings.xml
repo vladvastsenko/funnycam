@@ -8,5 +8,7 @@
     <string name="permission_required">Camera permission is required for body tracking.</string>
     <string name="camera_error">Camera unavailable</string>
     <string name="tracking_error">Body tracking unavailable</string>
-    <string name="prototype">BODY TRACKING PROTOTYPE</string>
+    <string name="prototype">3D SKELETON PROTOTYPE</string>
+    <string name="show_points">Show tracking points</string>
+    <string name="show_skeleton">Show 3D skeleton</string>
 </resources>

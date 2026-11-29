@@ -1,0 +1,4 @@
+FunnyCam original procedural skeleton
+SPDX-License-Identifier: CC0-1.0
+
+The generated skeleton.glb geometry and materials are dedicated to the public domain under Creative Commons CC0 1.0 Universal, to the extent rights exist. No external model or textures are incorporated. Commercial use is permitted. See https://creativecommons.org/publicdomain/zero/1.0/legalcode for the full legal text. The generator is in tools/generate-skeleton.mjs. This notice does not apply to third-party SDKs or the MediaPipe model.

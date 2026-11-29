@@ -9,8 +9,8 @@ android {
         applicationId = "fi.vladi.funnycam"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         ndk { abiFilters += "arm64-v8a" }
     }
     compileOptions {
@@ -18,7 +18,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    androidResources { noCompress += "task" }
+    androidResources { noCompress += listOf("task", "glb") }
 }
 dependencies {
     implementation("androidx.activity:activity-ktx:1.9.3")
@@ -28,6 +28,9 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
     implementation("com.google.mediapipe:tasks-vision:0.10.21")
+    implementation("com.google.android.filament:filament-android:1.56.0")
+    implementation("com.google.android.filament:gltfio-android:1.56.0")
+    implementation("com.google.android.filament:filament-utils-android:1.56.0")
     testImplementation("junit:junit:4.13.2")
 }
 val verifyPoseModel by tasks.registering {
