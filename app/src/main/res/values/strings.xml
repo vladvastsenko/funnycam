@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">FunnyCam</string>
+    <string name="starting">Starting camera and body tracking…</string>
+    <string name="searching">Step into the frame</string>
+    <string name="tracked">Body tracked · %1$d ms · %2$d points</string>
+    <string name="switch_camera">Switch camera</string>
+    <string name="camera_permission">Allow camera</string>
+    <string name="permission_required">Camera permission is required for body tracking.</string>
+    <string name="camera_error">Camera unavailable</string>
+    <string name="tracking_error">Body tracking unavailable</string>
+    <string name="prototype">BODY TRACKING PROTOTYPE</string>
+</resources>
