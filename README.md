@@ -1,10 +1,10 @@
 # FunnyCam
 
-Offline-first Android body tracking and character camera. Stage 3 adds an original articulated GLB skeleton over the live camera. The real person is still visible; background reconstruction is not implemented.
+Offline-first Android body tracking and character camera. Stage 4 adds fixed-camera person removal with a captured clean background and the original articulated GLB skeleton.
 
 ## Prototype
 - CameraX front/back cameras, runtime permission and lifecycle binding.
-- MediaPipe Pose Landmarker Lite, one person, asynchronous LIVE_STREAM, CPU delegate.
+- MediaPipe Pose Landmarker Lite, one person, synchronous VIDEO on the analysis executor, CPU delegate.
 - 33 normalized and world-space landmarks; visible 2D joints and connectors; latency from submission to callback.
 - One frame in flight, latest-frame backpressure, rotation, viewport crop and mirrored front-camera overlay.
 - No network permission, registration, recording or ads in this stage.
@@ -21,8 +21,15 @@ On HONOR Magic V3, test permission denial and retry, rear/front switching, rotat
 ## Stage 3 — 3D skeleton
 Filament 1.56.0 renders a transparent TextureView over CameraX. The original procedural CC0 GLB is committed at `app/src/main/assets/characters/skeleton.glb`; regenerate using `node tools/generate-skeleton.mjs`. Each named rigid node is driven by projected MediaPipe landmarks, relative depth, and a time-based smoothing filter. This is articulated rigid geometry, not a skinned humanoid rig. The diagnostic toggle retains the old point overlay. Low-confidence limbs and stale poses are hidden. The projection is orthographic with approximate depth, not calibrated AR; no device validation yet.
 
+## Stage 4 — fixed-camera clean plate
+1. Place the phone on a stable surface or tripod.
+2. Tap Capture background and leave the frame. An empty-pose interval of at least 400 ms and three frames is required. Check visually that the scene really is empty; missed detections are possible.
+3. Step back into the frame. The mask, camera pixels and joints are from the same analyzed frame. Expanded, feathered masks blend the clean plate with live pixels; the entire composited analyzed frame is displayed beneath Filament.
+4. Switch to mask and tracking points for diagnosis; Reset clears the RAM-only background. Camera rebinding and leaving the Activity also clear it. A coarse unmasked RGB mismatch check temporarily disables replacement and invalidates the plate after three mismatches.
+5. The overlay expires after 350 ms when results stop. No reliable moving-camera reconstruction, lighting compensation, multi-person handling or recording yet. Moving objects or changing lighting behind the person can produce artifacts. The independently rendered 3D pose is smoothed and may still lag the composited image.
+
 ## Next
-Add background segmentation/reconstruction. Recording, localization and advertising are later stages.
+Validate the build/device, measure latency, refine alignment and improve rendering performance. Recording, localization and advertising are later stages.
 
 ## Third-party references
 - CameraX: https://developer.android.com/media/camera/camerax

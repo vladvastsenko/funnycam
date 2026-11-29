@@ -4,6 +4,13 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
+import android.os.SystemClock
+import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicBoolean
+import fi.vladi.funnycam.background.BackgroundSession
+import fi.vladi.funnycam.background.BackgroundState
+import fi.vladi.funnycam.background.EffectFrame
+import fi.vladi.funnycam.ui.EffectLayer
 import android.view.Gravity
 import android.view.View
 import android.view.TextureView
@@ -35,7 +42,47 @@ class MainActivity : ComponentActivity() {
     private lateinit var preview: PreviewView
     private lateinit var overlay: PoseOverlay
     private var skeleton: SkeletonRenderer? = null
-    private var diagnostic = false
+    @Volatile private var diagnostic = false
+    private lateinit var effect: EffectLayer
+    private lateinit var bgStatus: TextView
+    private var background: BackgroundSession? = null
+    @Volatile private var acceptingFrames = false
+    private data class UiFrame(val generation: Int, val source: BackgroundSession, val frame: EffectFrame)
+    private val mailbox = AtomicReference<UiFrame?>(null)
+    private val uiQueued = AtomicBoolean(false)
+    private val drain = object : Runnable {
+        override fun run() {
+            val item = mailbox.getAndSet(null)
+            if (item != null && item.generation == generation && acceptingFrames &&
+                background === item.source && item.frame.revision == item.source.currentRevision() &&
+                SystemClock.uptimeMillis() - item.frame.pose.timestampMs <= 350L) {
+                val frame = item.frame.pose
+                effect.show(item.frame, diagnostic)
+                showPose(frame)
+                status.text = if (frame.joints.isEmpty()) getString(R.string.searching)
+                    else getString(R.string.tracked, frame.inferenceMs, frame.joints.size)
+                bgStatus.setText(when(item.frame.state) {
+                    BackgroundState.EMPTY -> R.string.bg_empty
+                    BackgroundState.WAITING -> R.string.bg_waiting
+                    BackgroundState.READY -> R.string.bg_ready
+                    BackgroundState.REMOVING -> R.string.bg_removing
+                    BackgroundState.MASK_MISSING -> R.string.bg_mask_missing
+                    BackgroundState.SCENE_CHANGED -> R.string.bg_changed
+                    BackgroundState.TOO_CLOSE -> R.string.bg_too_close
+                })
+            }
+            uiQueued.set(false)
+            if (mailbox.get() != null && uiQueued.compareAndSet(false,true)) preview.post(this)
+        }
+    }
+    private fun publish(item:UiFrame) {
+        if (!acceptingFrames || item.generation != generation) return
+        mailbox.set(item)
+        if (uiQueued.compareAndSet(false,true)) preview.post(drain)
+    }
+    private fun clearEffect() {
+        mailbox.set(null);effect.show(null,diagnostic);showPose(null)
+    }
     private lateinit var status: TextView
     private lateinit var switchButton: Button
     private lateinit var allowButton: Button
@@ -60,6 +107,8 @@ class MainActivity : ComponentActivity() {
         }
         overlay = PoseOverlay(this)
         root.addView(preview, FrameLayout.LayoutParams(-1, -1))
+        effect = EffectLayer(this)
+        root.addView(effect, FrameLayout.LayoutParams(-1,-1))
         val characterLayer = TextureView(this).apply { isOpaque = false }
         root.addView(characterLayer, FrameLayout.LayoutParams(-1, -1))
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
@@ -76,6 +125,8 @@ class MainActivity : ComponentActivity() {
         top.addView(TextView(this).apply { text = getString(R.string.prototype); textSize = 11f; setTextColor(0xffc7ff57.toInt()) })
         status = TextView(this).apply { text = getString(R.string.starting); setTextColor(Color.WHITE) }
         top.addView(status)
+        bgStatus = TextView(this).apply { setText(R.string.bg_empty); setTextColor(Color.WHITE) }
+        top.addView(bgStatus)
         root.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
@@ -95,11 +146,31 @@ class MainActivity : ComponentActivity() {
             setText(if (diagnostic) R.string.show_skeleton else R.string.show_points)
             setOnClickListener {
                 diagnostic = !diagnostic
+                effect.show(null,diagnostic)
                 skeleton?.setEnabled(!diagnostic)
                 overlay.visibility = if (diagnostic) View.VISIBLE else View.INVISIBLE
                 setText(if (diagnostic) R.string.show_skeleton else R.string.show_points)
             }
         }
+        val capture = Button(this).apply {
+            setText(R.string.capture_background)
+            setOnClickListener {
+                background?.capture(SystemClock.uptimeMillis())
+                clearEffect();bgStatus.setText(R.string.bg_waiting)
+            }
+        }
+        val reset = Button(this).apply {
+            setText(R.string.reset_background)
+            setOnClickListener {
+                background?.reset();clearEffect();bgStatus.setText(R.string.bg_empty)
+            }
+        }
+        val backgroundButtons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(capture, LinearLayout.LayoutParams(0,-2,1f))
+            addView(reset, LinearLayout.LayoutParams(0,-2,1f))
+        }
+        bottom.addView(backgroundButtons)
         bottom.addView(modeButton)
         bottom.addView(switchButton); bottom.addView(allowButton)
         root.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
@@ -136,6 +207,11 @@ class MainActivity : ComponentActivity() {
         if (isDestroyed || !hasPermission()) return
         val viewport = preview.viewPort ?: return
         val id = ++generation
+        background?.reset()
+        val bg = BackgroundSession()
+        background = bg
+        clearEffect()
+        bgStatus.setText(R.string.bg_empty)
         analysis?.clearAnalyzer()
         p.unbindAll()
         showPose(null)
@@ -155,16 +231,13 @@ class MainActivity : ComponentActivity() {
                 tracker?.close(); tracker = null
                 if (id != generation) return@execute
                 val session = PoseTracker(applicationContext, mirror, { frame ->
-                    runOnUiThread {
-                        if (id == generation && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                            showPose(frame)
-                            status.text = if (frame.joints.isEmpty()) getString(R.string.searching)
-                            else getString(R.string.tracked, frame.inferenceMs, frame.joints.size)
-                        }
+                    if (id == generation && acceptingFrames) {
+                        val composed = bg.process(frame,diagnostic)
+                        publish(UiFrame(id,bg,composed))
                     }
                 }, {
                     runOnUiThread {
-                        if (id == generation && !isDestroyed) { showPose(null); status.setText(R.string.tracking_error) }
+                        if (id == generation && !isDestroyed) { clearEffect(); status.setText(R.string.tracking_error) }
                     }
                 })
                 tracker = session
@@ -204,11 +277,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showPose(frame: PoseFrame?) { overlay.show(frame); skeleton?.submit(frame) }
-    override fun onStart() { super.onStart(); skeleton?.start() }
-    override fun onStop() { showPose(null); skeleton?.stop(); super.onStop() }
+    override fun onStart() { super.onStart(); acceptingFrames = true; skeleton?.start() }
+    override fun onStop() { acceptingFrames = false; background?.reset(); clearEffect(); bgStatus.setText(R.string.bg_empty); skeleton?.stop(); super.onStop() }
     override fun onSaveInstanceState(outState: Bundle) { outState.putBoolean("front", front); super.onSaveInstanceState(outState) }
     override fun onDestroy() {
+        acceptingFrames = false
         generation++
+        background?.reset(); background = null
+        clearEffect(); preview.removeCallbacks(drain)
         analysis?.clearAnalyzer(); provider?.unbindAll()
         executor.execute { tracker?.close(); tracker = null }
         executor.shutdown()

@@ -35,7 +35,7 @@ class SkeletonRenderer(context: Context, texture: TextureView): AutoCloseable {
     private val resources=ResourceLoader(engine,true)
     private val helper=UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
     private val modelBytes=context.assets.open("characters/skeleton.glb").use{it.readBytes()}
-    private val asset=checkNotNull(loader.createAsset(ByteBuffer.wrap(modelBytes))){"Invalid skeleton GLB"}
+    private val asset=checkNotNull(loader.createAsset(ByteBuffer.allocateDirect(modelBytes.size).apply { put(modelBytes); flip() })){"Invalid skeleton GLB"}
     private val transforms=engine.transformManager
     private val nodes=SkeletonRig.names.associateWith { name ->
         val entity=asset.getFirstEntityByName(name)

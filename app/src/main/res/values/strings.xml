@@ -8,7 +8,16 @@
     <string name="permission_required">Camera permission is required for body tracking.</string>
     <string name="camera_error">Camera unavailable</string>
     <string name="tracking_error">Body tracking unavailable</string>
-    <string name="prototype">3D SKELETON PROTOTYPE</string>
-    <string name="show_points">Show tracking points</string>
-    <string name="show_skeleton">Show 3D skeleton</string>
+    <string name="prototype">BACKGROUND REPLACEMENT PROTOTYPE</string>
+    <string name="show_points">Show mask and tracking points</string>
+    <string name="show_skeleton">Show 3D effect</string>
+    <string name="capture_background">Capture background</string>
+    <string name="reset_background">Reset</string>
+    <string name="bg_empty">Keep the phone still. Capture an empty scene.</string>
+    <string name="bg_waiting">Step out of the frame. Waiting for an empty scene…</string>
+    <string name="bg_ready">Background saved. Step into the frame.</string>
+    <string name="bg_removing">Person removal active. Keep the camera still.</string>
+    <string name="bg_mask_missing">Person mask unavailable. Showing live camera.</string>
+    <string name="bg_changed">Scene changed. Capture the background again.</string>
+    <string name="bg_too_close">Too little background visible. Step back.</string>
 </resources>
