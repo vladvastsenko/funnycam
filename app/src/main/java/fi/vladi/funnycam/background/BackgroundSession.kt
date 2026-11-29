@@ -52,6 +52,7 @@ class BackgroundSession {
             }else{emptySince=-1;emptyFrames=0}
         }
         if(waiting)return result(BackgroundState.WAITING)
+        if(!detected && mask?.hasForeground()==true)return result(BackgroundState.MASK_MISSING)
         val bg=clean?:return result(BackgroundState.EMPTY)
         if(w!=width||h!=height){resetInternal();return result(BackgroundState.SCENE_CHANGED)}
         if(detected && (mask==null||!mask.hasForeground()))return result(BackgroundState.MASK_MISSING)
@@ -66,6 +67,7 @@ class BackgroundSession {
         }
         changedFrames=0
         if(!detected||expanded==null)return result(BackgroundState.READY)
+        if(diagnostic)return result(BackgroundState.REMOVING)
         val pixels=BackgroundMath.composite(sample.pixels,bg,w,h,expanded)
         return result(BackgroundState.REMOVING,Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888))
     }

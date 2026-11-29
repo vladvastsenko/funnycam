@@ -28,8 +28,14 @@ Filament 1.56.0 renders a transparent TextureView over CameraX. The original pro
 4. Switch to mask and tracking points for diagnosis; Reset clears the RAM-only background. Camera rebinding and leaving the Activity also clear it. A coarse unmasked RGB mismatch check temporarily disables replacement and invalidates the plate after three mismatches.
 5. The overlay expires after 350 ms when results stop. No reliable moving-camera reconstruction, lighting compensation, multi-person handling or recording yet. Moving objects or changing lighting behind the person can produce artifacts. The independently rendered 3D pose is smoothed and may still lag the composited image.
 
+## Stage 5 — diagnostics and lifecycle
+CPU default. Try GPU explicitly; the delegate is created, used and closed on the single analysis executor. A recoverable GPU initialization/inference RuntimeException triggers one CPU fallback per session; native process crashes cannot be caught. Switching delegate restarts the camera and clears the clean plate. Pause, camera switching and viewport resize invalidate old frames.
+Metrics: UI-delivered analyzed FPS, successful Filament render submissions per second (not panel refresh), average analysis time including image conversion/mask read, average analyzer-start-to-UI-delivery time (not sensor-to-photon), Java/native allocated heap (not total PSS), battery temperature and Android thermal status (API 29+). Severe thermal status requests about 15 FPS processing/rendering; otherwise a 33 ms analysis interval. GPU speed and temperature are not yet measured.
+The renderer skips redundant submissions and the analysis executor reuses its pixel array; BackgroundSession copies clean plate before reuse. No camera frames are persisted.
+Pinned MediaPipe 0.10.21 and Filament 1.56.0 APIs inspected at version tags; CameraX documented crop/rotation and ResolutionSelector reviewed. No compilation or device tests executed yet.
+
 ## Next
-Validate the build/device, measure latency, refine alignment and improve rendering performance. Recording, localization and advertising are later stages.
+Manually run ARM64 workflow; fix compiler and packaging errors if any. Test on HONOR Magic V3 folded/unfolded, both cameras, background capture/reset, CPU vs GPU, permission denial, pause/resume, rotation, 10-minute thermal behavior, offline operation. Measure before adding recording or moving-camera reconstruction. Recording, localization and advertising are later stages.
 
 ## Third-party references
 - CameraX: https://developer.android.com/media/camera/camerax

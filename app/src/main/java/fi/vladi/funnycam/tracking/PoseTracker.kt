@@ -8,6 +8,7 @@ import androidx.camera.core.ImageProxy
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.framework.image.ByteBufferExtractor
 import com.google.mediapipe.tasks.core.BaseOptions
+import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
 import fi.vladi.funnycam.segmentation.PersonMask
@@ -17,14 +18,30 @@ data class TrackingSample(val pose:PoseFrame,val pixels:IntArray,val mask:Person
 
 /** Synchronous VIDEO inference on the dedicated analysis executor, never the UI thread.
  * CameraX KEEP_ONLY_LATEST supplies backpressure. Mask, pixels and landmarks share one timestamp. */
-class PoseTracker(context: Context, private val mirrored:Boolean,
+class PoseTracker(private val context: Context, private val mirrored:Boolean,
+                  requested:ComputeMode,
+                  private val onDelegate:(ComputeMode,Boolean)->Unit,
                   private val onFrame:(TrackingSample)->Unit,
                   private val onError:(Throwable)->Unit):AutoCloseable {
     private var closed=false
     private var lastTimestamp=-1L
-    private val landmarker=PoseLandmarker.createFromOptions(context,
+    private val policy=DelegatePolicy(requested)
+    private var landmarker:PoseLandmarker?=null
+    private var pixelBuffer=IntArray(0)
+    private var lastAccepted=-1L
+    init {
+        try {
+            landmarker=create(policy.active)
+        } catch(e:RuntimeException){
+            if(!policy.fallback())throw e
+            landmarker=create(policy.active)
+        }
+        onDelegate(policy.active,policy.active!=requested)
+    }
+    private fun create(mode:ComputeMode)=PoseLandmarker.createFromOptions(context,
         PoseLandmarker.PoseLandmarkerOptions.builder()
-            .setBaseOptions(BaseOptions.builder().setModelAssetPath("pose_landmarker_lite.task").build())
+            .setBaseOptions(BaseOptions.builder().setModelAssetPath("pose_landmarker_lite.task")
+                .setDelegate(if(mode==ComputeMode.GPU)Delegate.GPU else Delegate.CPU).build())
             .setRunningMode(RunningMode.VIDEO)
             .setNumPoses(1)
             .setMinPoseDetectionConfidence(.5f)
@@ -33,12 +50,14 @@ class PoseTracker(context: Context, private val mirrored:Boolean,
             .setOutputSegmentationMasks(true)
             .build())
 
-    fun analyze(proxy:ImageProxy){
+    fun analyze(proxy:ImageProxy,minIntervalMs:Long=0L){
         var raw:Bitmap?=null
         var upright:Bitmap?=null
         try{
             if(closed)return
             val started=SystemClock.uptimeMillis()
+            if(lastAccepted>=0 && started-lastAccepted<minIntervalMs)return
+            lastAccepted=started
             val crop=proxy.cropRect
             val rotation=proxy.imageInfo.rotationDegrees
             val source=proxy.toBitmap()
@@ -47,13 +66,25 @@ class PoseTracker(context: Context, private val mirrored:Boolean,
             val bitmap=Bitmap.createBitmap(source,crop.left,crop.top,crop.width(),crop.height(),matrix,true)
             upright=bitmap
             val w=bitmap.width;val h=bitmap.height
-            val pixels=IntArray(w*h)
+            if(pixelBuffer.size!=w*h)pixelBuffer=IntArray(w*h)
+            val pixels=pixelBuffer
             bitmap.getPixels(pixels,0,w,0,0,w,h)
             val timestamp=maxOf(started,lastTimestamp+1)
             lastTimestamp=timestamp
             val image=BitmapImageBuilder(bitmap).build()
             try{
-                val result=landmarker.detectForVideo(image,timestamp)
+                val result=try {
+                    checkNotNull(landmarker).detectForVideo(image,timestamp)
+                } catch(e:RuntimeException){
+                    if(!policy.fallback())throw e
+                    // All creation, inference and destruction happen on this same executor.
+                    val old=landmarker
+                    landmarker=null
+                    old?.close()
+                    landmarker=create(ComputeMode.CPU)
+                    onDelegate(ComputeMode.CPU,true)
+                    checkNotNull(landmarker).detectForVideo(image,timestamp)
+                }
                 val masks=result.segmentationMasks().orElse(emptyList())
                 val mask=try{
                     masks.firstOrNull()?.let{m->
@@ -76,5 +107,5 @@ class PoseTracker(context: Context, private val mirrored:Boolean,
         }
     }
 
-    override fun close(){if(!closed){closed=true;landmarker.close()}}
+    override fun close(){if(!closed){closed=true;landmarker?.close();landmarker=null;pixelBuffer=IntArray(0)}}
 }

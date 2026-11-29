@@ -30,7 +30,9 @@ object BackgroundMath {
             total++
             if(mask!=null && mask.sample(x,y,w,h)>.08f)continue
             val a=current[y*w+x];val b=clean[y*w+x]
-            for(s in intArrayOf(16,8,0))sum+=abs((a ushr s and 255)-(b ushr s and 255))
+            sum+=abs((a ushr 16 and 255)-(b ushr 16 and 255))
+            sum+=abs((a ushr 8 and 255)-(b ushr 8 and 255))
+            sum+=abs((a and 255)-(b and 255))
             count++
         }
         return if(count<maxOf(1,total/5))null else sum.toFloat()/(count*3)

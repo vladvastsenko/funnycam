@@ -20,4 +20,16 @@
     <string name="bg_mask_missing">Person mask unavailable. Showing live camera.</string>
     <string name="bg_changed">Scene changed. Capture the background again.</string>
     <string name="bg_too_close">Too little background visible. Step back.</string>
+    <string name="use_gpu">Try GPU tracking</string>
+    <string name="use_cpu">Use CPU tracking</string>
+    <string name="metrics_waiting">Measuring performance…</string>
+    <string name="cpu_fallback"> (GPU fallback)</string>
+    <string name="metrics">%1$s%2$s · analysis %3$s FPS · 3D %4$s FPS\nAnalysis %5$s ms · UI delivery %6$s ms\nHeap %7$d MB · native %8$d MB · battery %9$s °C · thermal %10$s</string>
+    <string name="thermal_none">normal</string>
+    <string name="thermal_light">light</string>
+    <string name="thermal_moderate">moderate</string>
+    <string name="thermal_severe">severe</string>
+    <string name="thermal_critical">critical</string>
+    <string name="thermal_emergency">emergency</string>
+    <string name="thermal_shutdown">shutdown</string>
 </resources>
