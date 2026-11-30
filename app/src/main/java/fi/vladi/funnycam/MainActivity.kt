@@ -169,7 +169,7 @@ class MainActivity : ComponentActivity() {
         try { skeleton = SkeletonRenderer(this, characterLayer) { meter.render() } }
         catch (e: Exception) { Log.e("FunnyCam", "3D initialization failed", e); diagnostic = true }
         catch (e: LinkageError) { Log.e("FunnyCam", "3D native library unavailable", e); diagnostic = true }
-        overlay.visibility = if (diagnostic) View.VISIBLE else View.INVISIBLE
+        this@MainActivity.overlay.visibility = if (diagnostic) View.VISIBLE else View.INVISIBLE
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(12))
@@ -204,21 +204,21 @@ class MainActivity : ComponentActivity() {
                 diagnostic = !diagnostic
                 effect.show(null,diagnostic)
                 skeleton?.setEnabled(!diagnostic)
-                overlay.visibility = if (diagnostic) View.VISIBLE else View.INVISIBLE
+                this@MainActivity.overlay.visibility = if (diagnostic) View.VISIBLE else View.INVISIBLE
                 setText(if (diagnostic) R.string.show_skeleton else R.string.show_points)
             }
         }
         val capture = Button(this).apply {
             setText(R.string.capture_background)
             setOnClickListener {
-                background?.capture(SystemClock.uptimeMillis())
+                this@MainActivity.background?.capture(SystemClock.uptimeMillis())
                 clearEffect();bgStatus.setText(R.string.bg_waiting)
             }
         }
         val reset = Button(this).apply {
             setText(R.string.reset_background)
             setOnClickListener {
-                background?.reset();clearEffect();bgStatus.setText(R.string.bg_empty)
+                this@MainActivity.background?.reset();clearEffect();bgStatus.setText(R.string.bg_empty)
             }
         }
         val backgroundButtons = LinearLayout(this).apply {
