@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import fi.vladi.funnycam.background.BackgroundSession
 import fi.vladi.funnycam.background.BackgroundState
 import fi.vladi.funnycam.background.EffectFrame
+import fi.vladi.funnycam.background.EffectMode
 import fi.vladi.funnycam.ui.EffectLayer
 import android.view.Gravity
 import android.view.View
@@ -71,7 +72,7 @@ class MainActivity : ComponentActivity() {
                 val hot=(v.thermal?:0)>=3
                 minIntervalMs=if(hot)66L else 33L
                 skeleton?.minRenderIntervalNs=if(hot)66_000_000L else 32_000_000L
-                fun fmt(n:Float?)=n?.let{String.format(java.util.Locale.US,"%.1f",it)}?:"—"
+                fun fmt(n:Float?)=n?.let{String.format(java.util.Locale.forLanguageTag("ru"),"%.1f",it)}?:"—"
                 val thermal=v.thermal?.let{getString(when(it){
                     0->R.string.thermal_none
                     1->R.string.thermal_light
@@ -96,6 +97,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var effect: EffectLayer
     private lateinit var bgStatus: TextView
     private var background: BackgroundSession? = null
+    private var effectMode=EffectMode.LIVE
+    private lateinit var studioControls:LinearLayout
     @Volatile private var acceptingFrames = false
     private data class UiFrame(val generation: Int, val source: BackgroundSession, val frame: EffectFrame)
     private val mailbox = AtomicReference<UiFrame?>(null)
@@ -111,7 +114,8 @@ class MainActivity : ComponentActivity() {
                 meter.analysis(frame.inferenceMs,lastFrameAt-frame.timestampMs)
                 main.removeCallbacks(expirePose);main.postDelayed(expirePose,350L)
                 effect.show(item.frame, diagnostic)
-                showPose(frame)
+                val unsafe=item.frame.state==BackgroundState.MASK_MISSING||item.frame.state==BackgroundState.TOO_CLOSE
+                showPose(if(unsafe&&!diagnostic)null else frame)
                 status.text = if (frame.joints.isEmpty()) getString(R.string.searching)
                     else getString(R.string.tracked, frame.inferenceMs, frame.joints.size)
                 bgStatus.setText(when(item.frame.state) {
@@ -122,6 +126,9 @@ class MainActivity : ComponentActivity() {
                     BackgroundState.MASK_MISSING -> R.string.bg_mask_missing
                     BackgroundState.SCENE_CHANGED -> R.string.bg_changed
                     BackgroundState.TOO_CLOSE -> R.string.bg_too_close
+                    BackgroundState.LIVE_READY -> R.string.live_ready
+                    BackgroundState.LIVE_RESTORED -> R.string.live_restored
+                    BackgroundState.LIVE_ESTIMATED -> R.string.live_estimated
                 })
             }
             uiQueued.set(false)
@@ -153,6 +160,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         front = savedInstanceState?.getBoolean("front") ?: false
+        effectMode=if(savedInstanceState?.getBoolean("studio")==true)EffectMode.STUDIO else EffectMode.LIVE
         requested=if(savedInstanceState?.getBoolean("gpu")==true)ComputeMode.GPU else ComputeMode.CPU
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         preview = PreviewView(this).apply {
@@ -179,7 +187,7 @@ class MainActivity : ComponentActivity() {
         top.addView(TextView(this).apply { text = getString(R.string.prototype); textSize = 11f; setTextColor(0xffc7ff57.toInt()) })
         status = TextView(this).apply { text = getString(R.string.starting); setTextColor(Color.WHITE) }
         top.addView(status)
-        bgStatus = TextView(this).apply { setText(R.string.bg_empty); setTextColor(Color.WHITE) }
+        bgStatus = TextView(this).apply { setText(if(effectMode==EffectMode.LIVE) R.string.live_ready else R.string.bg_empty); setTextColor(Color.WHITE) }
         top.addView(bgStatus)
         metrics=TextView(this).apply{setTextColor(Color.WHITE);textSize=11f;setText(R.string.metrics_waiting)}
         top.addView(metrics)
@@ -211,6 +219,7 @@ class MainActivity : ComponentActivity() {
         val capture = Button(this).apply {
             setText(R.string.capture_background)
             setOnClickListener {
+                if(this@MainActivity.background==null)return@setOnClickListener
                 this@MainActivity.background?.capture(SystemClock.uptimeMillis())
                 clearEffect();bgStatus.setText(R.string.bg_waiting)
             }
@@ -218,7 +227,7 @@ class MainActivity : ComponentActivity() {
         val reset = Button(this).apply {
             setText(R.string.reset_background)
             setOnClickListener {
-                this@MainActivity.background?.reset();clearEffect();bgStatus.setText(R.string.bg_empty)
+                this@MainActivity.background?.reset();clearEffect();bgStatus.setText(if(effectMode==EffectMode.LIVE)R.string.live_ready else R.string.bg_empty)
             }
         }
         val backgroundButtons = LinearLayout(this).apply {
@@ -226,6 +235,20 @@ class MainActivity : ComponentActivity() {
             addView(capture, LinearLayout.LayoutParams(0,-2,1f))
             addView(reset, LinearLayout.LayoutParams(0,-2,1f))
         }
+        studioControls=backgroundButtons
+        studioControls.visibility=if(effectMode==EffectMode.STUDIO)View.VISIBLE else View.GONE
+        val effectModeButton=Button(this).apply{
+            setText(if(effectMode==EffectMode.LIVE)R.string.mode_live else R.string.mode_studio)
+            setOnClickListener{
+                effectMode=if(effectMode==EffectMode.LIVE)EffectMode.STUDIO else EffectMode.LIVE
+                this@MainActivity.background?.setMode(effectMode)
+                clearEffect()
+                studioControls.visibility=if(effectMode==EffectMode.STUDIO)View.VISIBLE else View.GONE
+                setText(if(effectMode==EffectMode.LIVE)R.string.mode_live else R.string.mode_studio)
+                bgStatus.setText(if(effectMode==EffectMode.LIVE)R.string.live_ready else R.string.bg_empty)
+            }
+        }
+        bottom.addView(effectModeButton)
         bottom.addView(backgroundButtons)
         delegateButton=Button(this).apply{
             setText(if(requested==ComputeMode.GPU)R.string.use_cpu else R.string.use_gpu)
@@ -278,10 +301,10 @@ class MainActivity : ComponentActivity() {
         val id = ++generation
         cameraBound=true
         meter.reset(SystemClock.uptimeMillis())
-        val bg = BackgroundSession()
+        val bg = BackgroundSession(effectMode)
         background = bg
         clearEffect()
-        bgStatus.setText(R.string.bg_empty)
+        bgStatus.setText(if(effectMode==EffectMode.LIVE)R.string.live_ready else R.string.bg_empty)
         analysis?.clearAnalyzer()
         p.unbindAll()
         showPose(null)
@@ -344,7 +367,7 @@ class MainActivity : ComponentActivity() {
                         delegateButton.isEnabled=true
                     } catch (e: Exception) {
                         cameraBound=false;analysis?.clearAnalyzer(); p.unbindAll()
-                        status.setText(R.string.camera_error); switchButton.isEnabled = canSwitch
+                        status.setText(R.string.camera_error); switchButton.isEnabled = canSwitch;delegateButton.isEnabled=true
                     }
                 }
             } catch (e: Exception) {
@@ -365,9 +388,9 @@ class MainActivity : ComponentActivity() {
         background=null;clearEffect();lastFrameAt=0
         analysis?.clearAnalyzer();analysis=null;provider?.unbindAll()
         executor.execute { tracker?.close();tracker=null }
-        bgStatus.setText(R.string.bg_empty);skeleton?.stop();super.onStop()
+        bgStatus.setText(if(effectMode==EffectMode.LIVE)R.string.live_ready else R.string.bg_empty);skeleton?.stop();super.onStop()
     }
-    override fun onSaveInstanceState(outState: Bundle) { outState.putBoolean("front", front);outState.putBoolean("gpu",requested==ComputeMode.GPU); super.onSaveInstanceState(outState) }
+    override fun onSaveInstanceState(outState: Bundle) { outState.putBoolean("front", front);outState.putBoolean("gpu",requested==ComputeMode.GPU);outState.putBoolean("studio",effectMode==EffectMode.STUDIO); super.onSaveInstanceState(outState) }
     override fun onDestroy() {
         acceptingFrames = false
         generation++

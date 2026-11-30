@@ -5,12 +5,16 @@ import fi.vladi.funnycam.segmentation.PersonMask
 import fi.vladi.funnycam.tracking.PoseFrame
 import fi.vladi.funnycam.tracking.TrackingSample
 
-enum class BackgroundState { EMPTY, WAITING, READY, REMOVING, MASK_MISSING, SCENE_CHANGED, TOO_CLOSE }
+enum class BackgroundState { EMPTY, WAITING, READY, REMOVING, MASK_MISSING, SCENE_CHANGED, TOO_CLOSE, LIVE_READY, LIVE_RESTORED, LIVE_ESTIMATED }
+enum class EffectMode { LIVE, STUDIO }
 data class EffectFrame(val pose:PoseFrame,val image:Bitmap?,val diagnosticMask:Bitmap?,
-                       val state:BackgroundState,val revision:Long)
+                       val state:BackgroundState,val revision:Long,
+                       val historical:Int=0,val invented:Int=0)
 
 /** One instance per camera binding. Clean pixels exist in RAM only. */
-class BackgroundSession {
+class BackgroundSession(private var mode:EffectMode=EffectMode.LIVE) {
+    private val live=LiveScene()
+    @Synchronized fun setMode(value:EffectMode){if(mode!=value){mode=value;resetInternal()}}
     private var clean:IntArray?=null
     private var width=0
     private var height=0
@@ -21,12 +25,12 @@ class BackgroundSession {
     private var requestAfter=0L
     private var changedFrames=0
     @Synchronized fun capture(afterMs:Long):Long{
-        resetInternal();waiting=true;requestAfter=afterMs;return revision
+        resetInternal();if(mode==EffectMode.STUDIO){waiting=true;requestAfter=afterMs};return revision
     }
     @Synchronized fun reset():Long{resetInternal();return revision}
     @Synchronized fun currentRevision()=revision
     private fun resetInternal(){
-        clean=null;waiting=false;emptySince=-1;emptyFrames=0
+        live.reset();clean=null;waiting=false;emptySince=-1;emptyFrames=0
         width=0;height=0;changedFrames=0;revision++
     }
 
@@ -42,6 +46,20 @@ class BackgroundSession {
             Bitmap.createBitmap(pixels,mask.width,mask.height,Bitmap.Config.ARGB_8888)
         }else null
         fun result(state:BackgroundState,image:Bitmap?=null)=EffectFrame(p,image,maskBitmap,state,revision)
+        if(mode==EffectMode.LIVE){
+            if(detected && (mask==null||!mask.hasForeground())){
+                live.reset();return result(BackgroundState.MASK_MISSING)
+            }
+            if(!detected && mask?.hasForeground()==true){
+                live.reset();return result(BackgroundState.MASK_MISSING)
+            }
+            val scene=live.process(sample.pixels,w,h,mask,p.timestampMs)
+                ?:return result(BackgroundState.TOO_CLOSE)
+            val state=if(!detected)BackgroundState.LIVE_READY
+                else if(scene.invented>0)BackgroundState.LIVE_ESTIMATED else BackgroundState.LIVE_RESTORED
+            val image=if(diagnostic)null else Bitmap.createBitmap(scene.pixels,scene.width,scene.height,Bitmap.Config.ARGB_8888)
+            return EffectFrame(p,image,maskBitmap,state,revision,scene.historical,scene.invented)
+        }
         if(waiting && p.timestampMs>=requestAfter){
             if(!detected && mask?.hasForeground()!=true){
                 if(emptySince<0)emptySince=p.timestampMs
