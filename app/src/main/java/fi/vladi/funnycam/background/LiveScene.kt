@@ -90,10 +90,10 @@ class LiveScene {
             require(old.size==w*h&&now.size==old.size&&oldValid.size==old.size&&valid.size==old.size)
             val radius=min(24,max(1,min(w,h)/6))
             val stride=max(2,min(w,h)/25)
-            val required=max(4,((w+stride-1)/stride)*((h+stride-1)/stride)/5)
-            fun score(dx:Int,dy:Int):Float{
+            fun score(dx:Int,dy:Int,step:Int=stride):Float{
+                val required=max(4,((w+step-1)/step)*((h+step-1)/step)/5)
                 var sum=0;var count=0
-                for(y in 0 until h step stride)for(x in 0 until w step stride){
+                for(y in 0 until h step step)for(x in 0 until w step step){
                     val xx=x-dx;val yy=y-dy
                     if(xx !in 0 until w||yy !in 0 until h)continue
                     val i=y*w+x;val j=yy*w+xx
@@ -111,6 +111,17 @@ class LiveScene {
             for(dy in -radius..radius step 4)for(dx in -radius..radius step 4)check(dx,dy)
             val cx=bx;val cy=by
             for(dy in cy-3..cy+3)for(dx in cx-3..cx+3)check(dx,dy)
+            if(!best.isFinite()||best>24f){
+                // High-frequency textures can defeat coarse displacement sampling.
+                // Search integer offsets on a sparser image grid, then verify at normal density.
+                var sparseBest=Float.POSITIVE_INFINITY
+                var sx=0;var sy=0
+                for(dy in -radius..radius)for(dx in -radius..radius){
+                    val s=score(dx,dy,stride*3)
+                    if(s<sparseBest){sparseBest=s;sx=dx;sy=dy}
+                }
+                for(dy in sy-2..sy+2)for(dx in sx-2..sx+2)check(dx,dy)
+            }
             if(!best.isFinite()||best>24f)return null
             val zero=score(0,0)
             if(bx!=0||by!=0){
