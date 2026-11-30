@@ -1,6 +1,8 @@
 name: Build FunnyCam ARM64 APK
 on:
   workflow_dispatch:
+  push:
+    branches: ['build/first-arm64']
 permissions:
   contents: read
 jobs:
