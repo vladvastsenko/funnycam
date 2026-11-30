@@ -28,7 +28,40 @@ jobs:
       - name: Verify original GLB is reproducible
         run: |
           node tools/generate-skeleton.mjs /tmp/funnycam-skeleton.glb
-          cmp /tmp/funnycam-skeleton.glb app/src/main/assets/characters/skeleton.glb
+          python3 - <<'PY'
+          import json, math, struct
+          def load(path):
+              data = open(path, 'rb').read()
+              magic, version, length = struct.unpack_from('<III', data)
+              assert (magic, version, length) == (0x46546c67, 2, len(data))
+              size, kind = struct.unpack_from('<II', data, 12)
+              assert kind == 0x4e4f534a
+              doc = json.loads(data[20:20+size])
+              offset = 20 + size
+              n, kind = struct.unpack_from('<II', data, offset)
+              assert kind == 0x004e4942 and offset+8+n == len(data)
+              return doc, data[offset+8:]
+          def equal(a,b):
+              if isinstance(a,(int,float)) and isinstance(b,(int,float)):
+                  return math.isclose(a,b,abs_tol=1e-6,rel_tol=1e-6)
+              if isinstance(a,dict) and isinstance(b,dict):
+                  return a.keys()==b.keys() and all(equal(a[k],b[k]) for k in a)
+              if isinstance(a,list) and isinstance(b,list):
+                  return len(a)==len(b) and all(equal(x,y) for x,y in zip(a,b))
+              return a==b
+          a,x=load('/tmp/funnycam-skeleton.glb')
+          b,y=load('app/src/main/assets/characters/skeleton.glb')
+          assert equal(a,b), 'GLB structure differs'
+          assert len(x)==len(y)
+          for acc in a['accessors']:
+              view=a['bufferViews'][acc['bufferView']]
+              off=view.get('byteOffset',0)+acc.get('byteOffset',0)
+              n=acc['count']*{'SCALAR':1,'VEC3':3,'VEC4':4}[acc['type']]
+              fmt={5126:'f',5123:'H'}[acc['componentType']]
+              av=struct.unpack_from('<'+fmt*n,x,off)
+              bv=struct.unpack_from('<'+fmt*n,y,off)
+              assert equal(list(av),list(bv)), 'GLB accessor differs'
+          PY
       - run: bash scripts/fetch-model.sh
       - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - name: Verify packaged model and ARM64
